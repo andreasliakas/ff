@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fantasy Draft Helper — 2026 PPR</title>
+<style>
+  :root {
+    --bg:#0f1420; --panel:#171e2e; --border:#2a3348; --text:#e7ecf5;
+    --muted:#8f9bb3; --accent:#4f8cff; --mine:#1f7a4d;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+         background:var(--bg); color:var(--text); padding:16px; }
+  h1 { font-size:20px; margin:0 0 4px; }
+  .sub { color:var(--muted); font-size:12px; margin-bottom:12px; }
+  .sub a { color:var(--accent); }
+  .layout { display:flex; gap:16px; align-items:flex-start; flex-wrap:wrap; }
+  .main { flex:2; min-width:340px; }
+  .side { flex:1; min-width:250px; }
+  .panel { background:var(--panel); border:1px solid var(--border); border-radius:10px;
+           padding:12px; margin-bottom:12px; }
+  .filters { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px; }
+  input, select { background:#0f1420; border:1px solid var(--border); color:var(--text);
+                  padding:8px 10px; border-radius:6px; font-size:14px; }
+  input[type=text] { flex:1; min-width:150px; }
+  .tablewrap { max-height:70vh; overflow-y:auto; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { text-align:left; padding:7px 6px; border-bottom:1px solid var(--border); }
+  thead th { position:sticky; top:0; background:var(--panel); color:var(--muted);
+             font-weight:600; cursor:pointer; user-select:none; font-size:12px; }
+  tr.drafted { opacity:0.35; }
+  tr.mine { background:rgba(31,122,77,0.25); }
+  .pos { font-weight:600; font-size:11px; padding:2px 5px; border-radius:4px; }
+  .QB{background:#7b3fa0;} .RB{background:#1f7a4d;} .WR{background:#1f5f9e;}
+  .TE{background:#a06a1f;} .K{background:#555f77;} .DST{background:#8a2f3f;}
+  button { background:var(--accent); color:#fff; border:none; padding:5px 8px;
+           border-radius:5px; cursor:pointer; font-size:11px; }
+  button.undo { background:#444d63; }
+  button.mine-btn { background:var(--mine); }
+  .pick-list { list-style:none; padding:0; margin:0; max-height:50vh; overflow-y:auto; }
+  .pick-list li { padding:6px 4px; border-bottom:1px solid var(--border);
+                  display:flex; justify-content:space-between; gap:8px; font-size:13px; }
+  .meta { color:var(--muted); font-size:11px; }
+  .count { color:var(--muted); font-size:12px; margin-bottom:8px; }
+  .empty { color:var(--muted); font-size:13px; padding:8px 0; }
+  .needs { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px; }
+  .need { background:#0f1420; border:1px solid var(--border); border-radius:5px;
+          padding:4px 7px; font-size:11px; color:var(--muted); }
+  .need b { color:var(--text); }
+  .actions { display:flex; gap:6px; }
+  .toolbar { display:flex; gap:8px; margin-bottom:10px; }
+  .toolbar button { background:#444d63; padding:6px 10px; font-size:12px; }
+  .warn { display:none; background:#4a3418; border:1px solid #7a5a24; color:#f0d9a8;
+          border-radius:8px; padding:10px 12px; font-size:13px; margin-bottom:12px; }
+</style>
+</head>
+<body>
+
+<h1>&#127944; Fantasy Draft Helper</h1>
+<div class="sub">2026 12-team PPR ADP &middot; 265 players &middot; data from
+<a href="https://fantasyfootballcalculator.com/adp/ppr" target="_blank">Fantasy Football Calculator</a></div>
+
+<div id="storageWarn" class="warn">
+  Browser storage isn't available here, so your picks won't survive a refresh.
+  Download this file and open it directly in your browser to enable saving.
+</div>
+
+<div class="layout">
+  <div class="main">
+    <div class="panel">
+      <div class="filters">
+        <input type="text" id="searchName" placeholder="Search player...">
+        <select id="filterPos">
+          <option value="">All Pos</option>
+          <option>QB</option><option>RB</option><option>WR</option>
+          <option>TE</option><option>K</option><option>DST</option>
+        </select>
+        <select id="filterTeam"></select>
+        <select id="filterDrafted">
+          <option value="undrafted">Undrafted</option>
+          <option value="all">All</option>
+          <option value="drafted">Drafted</option>
+        </select>
+      </div>
+      <div class="toolbar">
+        <button onclick="undoLast()">Undo last</button>
+        <button onclick="resetAll()">Reset draft</button>
+      </div>
+      <div class="count" id="resultCount"></div>
+      <div class="tablewrap">
+        <table>
+          <thead>
+            <tr>
+              <th data-sort="rank">#</th>
+              <th data-sort="name">Player</th>
+              <th data-sort="pos">Pos</th>
+              <th data-sort="team">Tm</th>
+              <th data-sort="bye">Bye</th>
+              <th data-sort="adp">ADP</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="playerBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="side">
+    <div class="panel">
+      <h3 style="margin:0 0 8px;">My Picks</h3>
+      <div class="needs" id="needs"></div>
+      <ul class="pick-list" id="myPicks"></ul>
+    </div>
+    <div class="panel">
+      <h3 style="margin:0 0 8px;">Bye Weeks on My Roster</h3>
+      <div id="byeSummary" class="empty">No picks yet.</div>
+    </div>
+  </div>
+</div>
+
+<script>
+const players = [{"name":"Jahmyr Gibbs","pos":"RB","team":"DET","bye":6,"adp":1.5,"rank":1,"posRank":1},{"name":"Bijan Robinson","pos":"RB","team":"ATL","bye":11,"adp":2.2,"rank":2,"posRank":2},{"name":"Puka Nacua","pos":"WR","team":"LAR","bye":11,"adp":3.1,"rank":3,"posRank":1},{"name":"Ja'Marr Chase","pos":"WR","team":"CIN","bye":6,"adp":3.8,"rank":4,"posRank":2},{"name":"Jaxon Smith-Njigba","pos":"WR","team":"SEA","bye":11,"adp":5.5,"rank":5,"posRank":3},{"name":"Amon-Ra St. Brown","pos":"WR","team":"DET","bye":6,"adp":6.4,"rank":6,"posRank":4},{"name":"Christian McCaffrey","pos":"RB","team":"SF","bye":8,"adp":6.6,"rank":7,"posRank":3},{"name":"Jonathan Taylor","pos":"RB","team":"IND","bye":13,"adp":7.5,"rank":8,"posRank":4},{"name":"De'Von Achane","pos":"RB","team":"MIA","bye":6,"adp":10.5,"rank":9,"posRank":5},{"name":"CeeDee Lamb","pos":"WR","team":"DAL","bye":14,"adp":10.6,"rank":10,"posRank":5},{"name":"Drake London","pos":"WR","team":"ATL","bye":11,"adp":10.6,"rank":11,"posRank":6},{"name":"Justin Jefferson","pos":"WR","team":"MIN","bye":6,"adp":11.8,"rank":12,"posRank":7},{"name":"James Cook III","pos":"RB","team":"BUF","bye":7,"adp":12.6,"rank":13,"posRank":6},{"name":"Chase Brown","pos":"RB","team":"CIN","bye":6,"adp":13.3,"rank":14,"posRank":7},{"name":"Rashee Rice","pos":"WR","team":"KC","bye":5,"adp":14.9,"rank":15,"posRank":8},{"name":"Derrick Henry","pos":"RB","team":"BAL","bye":13,"adp":17.3,"rank":16,"posRank":8},{"name":"A.J. Brown","pos":"WR","team":"NE","bye":11,"adp":17.6,"rank":17,"posRank":9},{"name":"Ashton Jeanty","pos":"RB","team":"LV","bye":13,"adp":18.3,"rank":18,"posRank":9},{"name":"Saquon Barkley","pos":"RB","team":"PHI","bye":10,"adp":19.3,"rank":19,"posRank":10},{"name":"Chris Olave","pos":"WR","team":"NO","bye":8,"adp":19.6,"rank":20,"posRank":10},{"name":"Nico Collins","pos":"WR","team":"HOU","bye":8,"adp":20.5,"rank":21,"posRank":11},{"name":"George Pickens","pos":"WR","team":"DAL","bye":14,"adp":20.8,"rank":22,"posRank":12},{"name":"Kenneth Walker","pos":"RB","team":"KC","bye":5,"adp":21.5,"rank":23,"posRank":11},{"name":"Omarion Hampton","pos":"RB","team":"LAC","bye":7,"adp":23.1,"rank":24,"posRank":12},{"name":"Garrett Wilson","pos":"WR","team":"NYJ","bye":13,"adp":26.0,"rank":25,"posRank":13},{"name":"Zay Flowers","pos":"WR","team":"BAL","bye":13,"adp":26.5,"rank":26,"posRank":14},{"name":"Malik Nabers","pos":"WR","team":"NYG","bye":8,"adp":26.7,"rank":27,"posRank":15},{"name":"Jeremiyah Love","pos":"RB","team":"ARI","bye":14,"adp":27.6,"rank":28,"posRank":13},{"name":"Trey McBride","pos":"TE","team":"ARI","bye":14,"adp":29.1,"rank":29,"posRank":1},{"name":"DeVonta Smith","pos":"WR","team":"PHI","bye":10,"adp":29.6,"rank":30,"posRank":16},{"name":"Tetairoa McMillan","pos":"WR","team":"CAR","bye":5,"adp":31.0,"rank":31,"posRank":17},{"name":"Josh Jacobs","pos":"RB","team":"GB","bye":11,"adp":31.3,"rank":32,"posRank":14},{"name":"Kyren Williams","pos":"RB","team":"LAR","bye":11,"adp":31.9,"rank":33,"posRank":15},{"name":"Josh Allen","pos":"QB","team":"BUF","bye":7,"adp":33.6,"rank":34,"posRank":1},{"name":"Breece Hall","pos":"RB","team":"NYJ","bye":13,"adp":33.8,"rank":35,"posRank":16},{"name":"Emeka Egbuka","pos":"WR","team":"TB","bye":10,"adp":34.9,"rank":36,"posRank":18},{"name":"Brock Bowers","pos":"TE","team":"LV","bye":13,"adp":35.1,"rank":37,"posRank":2},{"name":"Tee Higgins","pos":"WR","team":"CIN","bye":6,"adp":36.6,"rank":38,"posRank":19},{"name":"Javonte Williams","pos":"RB","team":"DAL","bye":14,"adp":37.3,"rank":39,"posRank":17},{"name":"Ladd McConkey","pos":"WR","team":"LAC","bye":7,"adp":37.8,"rank":40,"posRank":20},{"name":"Travis Etienne Jr.","pos":"RB","team":"NO","bye":8,"adp":38.1,"rank":41,"posRank":18},{"name":"Cam Skattebo","pos":"RB","team":"NYG","bye":8,"adp":39.3,"rank":42,"posRank":19},{"name":"Davante Adams","pos":"WR","team":"LAR","bye":11,"adp":42.2,"rank":43,"posRank":21},{"name":"Jameson Williams","pos":"WR","team":"DET","bye":6,"adp":44.5,"rank":44,"posRank":22},{"name":"Bucky Irving","pos":"RB","team":"TB","bye":10,"adp":45.2,"rank":45,"posRank":20},{"name":"Jaylen Waddle","pos":"WR","team":"DEN","bye":10,"adp":45.3,"rank":46,"posRank":23},{"name":"D'Andre Swift","pos":"RB","team":"CHI","bye":10,"adp":45.7,"rank":47,"posRank":21},{"name":"Terry McLaurin","pos":"WR","team":"WAS","bye":7,"adp":47.6,"rank":48,"posRank":24},{"name":"DJ Moore","pos":"WR","team":"BUF","bye":7,"adp":48.0,"rank":49,"posRank":25},{"name":"Drake Maye","pos":"QB","team":"NE","bye":11,"adp":50.4,"rank":50,"posRank":2},{"name":"Quinshon Judkins","pos":"RB","team":"CLE","bye":11,"adp":50.9,"rank":51,"posRank":22},{"name":"Bhayshul Tuten","pos":"RB","team":"JAX","bye":7,"adp":52.8,"rank":52,"posRank":23},{"name":"Rome Odunze","pos":"WR","team":"CHI","bye":10,"adp":53.9,"rank":53,"posRank":26},{"name":"Mike Evans","pos":"WR","team":"SF","bye":8,"adp":54.6,"rank":54,"posRank":27},{"name":"Luther Burden III","pos":"WR","team":"CHI","bye":10,"adp":55.2,"rank":55,"posRank":28},{"name":"Colston Loveland","pos":"TE","team":"CHI","bye":10,"adp":56.4,"rank":56,"posRank":3},{"name":"Lamar Jackson","pos":"QB","team":"BAL","bye":13,"adp":56.8,"rank":57,"posRank":3},{"name":"Joe Burrow","pos":"QB","team":"CIN","bye":6,"adp":57.2,"rank":58,"posRank":4},{"name":"David Montgomery","pos":"RB","team":"HOU","bye":8,"adp":57.9,"rank":59,"posRank":24},{"name":"Christian Watson","pos":"WR","team":"GB","bye":11,"adp":59.0,"rank":60,"posRank":29},{"name":"Jaylen Warren","pos":"RB","team":"PIT","bye":9,"adp":60.1,"rank":61,"posRank":25},{"name":"Courtland Sutton","pos":"WR","team":"DEN","bye":10,"adp":60.7,"rank":62,"posRank":30},{"name":"TreVeyon Henderson","pos":"RB","team":"NE","bye":11,"adp":63.8,"rank":63,"posRank":26},{"name":"Parker Washington","pos":"WR","team":"JAX","bye":7,"adp":63.8,"rank":64,"posRank":31},{"name":"Rhamondre Stevenson","pos":"RB","team":"NE","bye":11,"adp":63.9,"rank":65,"posRank":27},{"name":"DK Metcalf","pos":"WR","team":"PIT","bye":9,"adp":64.6,"rank":66,"posRank":32},{"name":"Marvin Harrison Jr.","pos":"WR","team":"ARI","bye":14,"adp":64.8,"rank":67,"posRank":33},{"name":"Tyler Warren","pos":"TE","team":"IND","bye":13,"adp":65.2,"rank":68,"posRank":4},{"name":"Dak Prescott","pos":"QB","team":"DAL","bye":14,"adp":65.5,"rank":69,"posRank":5},{"name":"Alec Pierce","pos":"WR","team":"IND","bye":13,"adp":69.5,"rank":70,"posRank":34},{"name":"Tony Pollard","pos":"RB","team":"TEN","bye":9,"adp":70.1,"rank":71,"posRank":28},{"name":"Jayden Daniels","pos":"QB","team":"WAS","bye":7,"adp":71.8,"rank":72,"posRank":6},{"name":"Brian Thomas Jr.","pos":"WR","team":"JAX","bye":7,"adp":72.6,"rank":73,"posRank":35},{"name":"Jadarian Price","pos":"RB","team":"SEA","bye":11,"adp":74.7,"rank":74,"posRank":29},{"name":"Michael Pittman Jr.","pos":"WR","team":"PIT","bye":9,"adp":74.9,"rank":75,"posRank":36},{"name":"Rico Dowdle","pos":"RB","team":"PIT","bye":9,"adp":75.2,"rank":76,"posRank":30},{"name":"Kyle Pitts Sr.","pos":"TE","team":"ATL","bye":11,"adp":75.6,"rank":77,"posRank":5},{"name":"Michael Wilson","pos":"WR","team":"ARI","bye":14,"adp":76.0,"rank":78,"posRank":37},{"name":"Matthew Stafford","pos":"QB","team":"LAR","bye":11,"adp":76.5,"rank":79,"posRank":7},{"name":"Harold Fannin Jr.","pos":"TE","team":"CLE","bye":11,"adp":77.2,"rank":80,"posRank":6},{"name":"Jalen Hurts","pos":"QB","team":"PHI","bye":10,"adp":78.1,"rank":81,"posRank":8},{"name":"Carnell Tate","pos":"WR","team":"TEN","bye":9,"adp":79.2,"rank":82,"posRank":38},{"name":"Chris Godwin Jr.","pos":"WR","team":"TB","bye":10,"adp":79.3,"rank":83,"posRank":39},{"name":"Seattle Defense","pos":"DST","team":"SEA","bye":11,"adp":81.6,"rank":84,"posRank":1},{"name":"Chuba Hubbard","pos":"RB","team":"CAR","bye":5,"adp":81.8,"rank":85,"posRank":31},{"name":"Jakobi Meyers","pos":"WR","team":"JAX","bye":7,"adp":86.1,"rank":86,"posRank":40},{"name":"Wan'Dale Robinson","pos":"WR","team":"TEN","bye":9,"adp":86.7,"rank":87,"posRank":41},{"name":"Denver Defense","pos":"DST","team":"DEN","bye":10,"adp":86.8,"rank":88,"posRank":2},{"name":"Brock Purdy","pos":"QB","team":"SF","bye":8,"adp":87.3,"rank":89,"posRank":9},{"name":"J.K. Dobbins","pos":"RB","team":"DEN","bye":10,"adp":87.8,"rank":90,"posRank":32},{"name":"Josh Downs","pos":"WR","team":"IND","bye":13,"adp":88.6,"rank":91,"posRank":42},{"name":"Caleb Williams","pos":"QB","team":"CHI","bye":10,"adp":90.1,"rank":92,"posRank":10},{"name":"Trevor Lawrence","pos":"QB","team":"JAX","bye":7,"adp":91.6,"rank":93,"posRank":11},{"name":"Stefon Diggs","pos":"WR","team":"WAS","bye":7,"adp":91.7,"rank":94,"posRank":43},{"name":"Kenny Gainwell","pos":"RB","team":"TB","bye":10,"adp":92.0,"rank":95,"posRank":33},{"name":"Jonathon Brooks","pos":"RB","team":"CAR","bye":5,"adp":93.3,"rank":96,"posRank":34},{"name":"RJ Harvey","pos":"RB","team":"DEN","bye":10,"adp":93.6,"rank":97,"posRank":35},{"name":"Jayden Reed","pos":"WR","team":"GB","bye":11,"adp":93.7,"rank":98,"posRank":44},{"name":"Quentin Johnston","pos":"WR","team":"LAC","bye":7,"adp":97.4,"rank":99,"posRank":45},{"name":"Jordan Addison","pos":"WR","team":"MIN","bye":6,"adp":97.5,"rank":100,"posRank":46},{"name":"Houston Defense","pos":"DST","team":"HOU","bye":8,"adp":97.8,"rank":101,"posRank":3},{"name":"Tucker Kraft","pos":"TE","team":"GB","bye":11,"adp":98.8,"rank":102,"posRank":7},{"name":"Jared Goff","pos":"QB","team":"DET","bye":6,"adp":100.2,"rank":103,"posRank":12},{"name":"Patrick Mahomes","pos":"QB","team":"KC","bye":5,"adp":102.3,"rank":104,"posRank":13},{"name":"Khalil Shakir","pos":"WR","team":"BUF","bye":7,"adp":103.0,"rank":105,"posRank":47},{"name":"Travis Kelce","pos":"TE","team":"KC","bye":5,"adp":103.1,"rank":106,"posRank":8},{"name":"Aaron Jones Sr.","pos":"RB","team":"MIN","bye":6,"adp":105.0,"rank":107,"posRank":36},{"name":"Justin Herbert","pos":"QB","team":"LAC","bye":7,"adp":105.2,"rank":108,"posRank":14},{"name":"Xavier Worthy","pos":"WR","team":"KC","bye":5,"adp":105.4,"rank":109,"posRank":48},{"name":"Dallas Goedert","pos":"TE","team":"PHI","bye":10,"adp":105.8,"rank":110,"posRank":9},{"name":"Deebo Samuel Sr.","pos":"WR","team":"SF","bye":8,"adp":105.8,"rank":111,"posRank":49},{"name":"Matthew Golden","pos":"WR","team":"GB","bye":11,"adp":107.1,"rank":112,"posRank":50},{"name":"George Kittle","pos":"TE","team":"SF","bye":8,"adp":107.3,"rank":113,"posRank":10},{"name":"LA Rams Defense","pos":"DST","team":"LAR","bye":11,"adp":108.2,"rank":114,"posRank":4},{"name":"Kyle Monangai","pos":"RB","team":"CHI","bye":10,"adp":110.8,"rank":115,"posRank":37},{"name":"Minnesota Defense","pos":"DST","team":"MIN","bye":6,"adp":111.5,"rank":116,"posRank":5},{"name":"Bo Nix","pos":"QB","team":"DEN","bye":10,"adp":111.6,"rank":117,"posRank":15},{"name":"Romeo Doubs","pos":"WR","team":"NE","bye":11,"adp":113.0,"rank":118,"posRank":51},{"name":"Rachaad White","pos":"RB","team":"WAS","bye":7,"adp":115.0,"rank":119,"posRank":38},{"name":"Jacory Croskey-Merritt","pos":"RB","team":"WAS","bye":7,"adp":115.6,"rank":120,"posRank":39},{"name":"Sam LaPorta","pos":"TE","team":"DET","bye":6,"adp":115.7,"rank":121,"posRank":11},{"name":"Jordan Mason","pos":"RB","team":"MIN","bye":6,"adp":116.3,"rank":122,"posRank":40},{"name":"Makai Lemon","pos":"WR","team":"PHI","bye":10,"adp":116.5,"rank":123,"posRank":52},{"name":"Jaxson Dart","pos":"QB","team":"NYG","bye":8,"adp":117.4,"rank":124,"posRank":16},{"name":"KC Concepcion","pos":"WR","team":"CLE","bye":11,"adp":121.1,"rank":125,"posRank":53},{"name":"Jalen Coker","pos":"WR","team":"CAR","bye":5,"adp":121.8,"rank":126,"posRank":54},{"name":"Blake Corum","pos":"RB","team":"LAR","bye":11,"adp":122.8,"rank":127,"posRank":41},{"name":"Jerry Jeudy","pos":"WR","team":"CLE","bye":11,"adp":127.6,"rank":128,"posRank":55},{"name":"Mark Andrews","pos":"TE","team":"BAL","bye":13,"adp":127.7,"rank":129,"posRank":12},{"name":"Brandon Aubrey","pos":"K","team":"DAL","bye":14,"adp":127.7,"rank":130,"posRank":1},{"name":"Detroit Defense","pos":"DST","team":"DET","bye":6,"adp":128.3,"rank":131,"posRank":6},{"name":"San Francisco Defense","pos":"DST","team":"SF","bye":8,"adp":128.3,"rank":132,"posRank":7},{"name":"Rashid Shaheed","pos":"WR","team":"SEA","bye":11,"adp":128.6,"rank":133,"posRank":56},{"name":"New England Defense","pos":"DST","team":"NE","bye":11,"adp":129.8,"rank":134,"posRank":8},{"name":"Baker Mayfield","pos":"QB","team":"TB","bye":10,"adp":129.8,"rank":135,"posRank":17},{"name":"Tyjae Spears","pos":"RB","team":"TEN","bye":9,"adp":130.6,"rank":136,"posRank":42},{"name":"De'Zhaun Stribling","pos":"WR","team":"SF","bye":8,"adp":131.5,"rank":137,"posRank":57},{"name":"Jake Ferguson","pos":"TE","team":"DAL","bye":14,"adp":131.7,"rank":138,"posRank":13},{"name":"Tre Tucker","pos":"WR","team":"LV","bye":13,"adp":131.9,"rank":139,"posRank":58},{"name":"Keenan Allen","pos":"WR","team":"IND","bye":13,"adp":132.9,"rank":140,"posRank":59},{"name":"Zach Charbonnet","pos":"RB","team":"SEA","bye":11,"adp":133.4,"rank":141,"posRank":43},{"name":"Jalen McMillan","pos":"WR","team":"TB","bye":10,"adp":134.1,"rank":142,"posRank":60},{"name":"Kyler Murray","pos":"QB","team":"MIN","bye":6,"adp":134.2,"rank":143,"posRank":18},{"name":"Pittsburgh Defense","pos":"DST","team":"PIT","bye":9,"adp":135.0,"rank":144,"posRank":9},{"name":"Tyler Shough","pos":"QB","team":"NO","bye":8,"adp":135.1,"rank":145,"posRank":19},{"name":"Ka'imi Fairbairn","pos":"K","team":"HOU","bye":8,"adp":136.3,"rank":146,"posRank":2},{"name":"Isaiah Likely","pos":"TE","team":"NYG","bye":8,"adp":136.4,"rank":147,"posRank":14},{"name":"Jason Myers","pos":"K","team":"SEA","bye":11,"adp":137.0,"rank":148,"posRank":3},{"name":"Philadelphia Defense","pos":"DST","team":"PHI","bye":10,"adp":137.7,"rank":149,"posRank":10},{"name":"Denzel Boston","pos":"WR","team":"CLE","bye":11,"adp":138.3,"rank":150,"posRank":61},{"name":"Woody Marks","pos":"RB","team":"HOU","bye":8,"adp":139.6,"rank":151,"posRank":44},{"name":"LA Chargers Defense","pos":"DST","team":"LAC","bye":7,"adp":140.1,"rank":152,"posRank":11},{"name":"Cameron Dicker","pos":"K","team":"LAC","bye":7,"adp":140.7,"rank":153,"posRank":4},{"name":"Lewis Bond","pos":"WR","team":"HOU","bye":8,"adp":142.6,"rank":154,"posRank":62},{"name":"Sam Darnold","pos":"QB","team":"SEA","bye":11,"adp":144.1,"rank":155,"posRank":20},{"name":"Chimere Dike","pos":"WR","team":"TEN","bye":9,"adp":144.3,"rank":156,"posRank":63},{"name":"Jordan Love","pos":"QB","team":"GB","bye":11,"adp":145.6,"rank":157,"posRank":21},{"name":"Jake Bates","pos":"K","team":"DET","bye":6,"adp":145.7,"rank":158,"posRank":5},{"name":"Calvin Ridley","pos":"WR","team":"TEN","bye":9,"adp":145.8,"rank":159,"posRank":64},{"name":"Jauan Jennings","pos":"WR","team":"MIN","bye":6,"adp":146.4,"rank":160,"posRank":65},{"name":"Mike Washington Jr.","pos":"RB","team":"LV","bye":13,"adp":146.7,"rank":161,"posRank":45},{"name":"Dalton Kincaid","pos":"TE","team":"BUF","bye":7,"adp":147.5,"rank":162,"posRank":15},{"name":"Cyrus Allen","pos":"WR","team":"KC","bye":5,"adp":148.1,"rank":163,"posRank":66},{"name":"Malik Washington","pos":"WR","team":"MIA","bye":6,"adp":148.1,"rank":164,"posRank":67},{"name":"Juwan Johnson","pos":"TE","team":"NO","bye":8,"adp":148.2,"rank":165,"posRank":16},{"name":"Harrison Mevis","pos":"K","team":"LAR","bye":11,"adp":148.6,"rank":166,"posRank":6},{"name":"Jonah Coleman","pos":"RB","team":"DEN","bye":10,"adp":149.3,"rank":167,"posRank":46},{"name":"Joey Slye","pos":"K","team":"TEN","bye":9,"adp":150.5,"rank":168,"posRank":7},{"name":"Alvin Kamara","pos":"RB","team":"NO","bye":8,"adp":151.1,"rank":169,"posRank":47},{"name":"Tampa Bay Defense","pos":"DST","team":"TB","bye":10,"adp":151.2,"rank":170,"posRank":12},{"name":"Pat Bryant","pos":"WR","team":"DEN","bye":10,"adp":151.7,"rank":171,"posRank":68},{"name":"Jalen Nailor","pos":"WR","team":"LV","bye":13,"adp":151.9,"rank":172,"posRank":69},{"name":"Isiah Pacheco","pos":"RB","team":"DET","bye":6,"adp":151.9,"rank":173,"posRank":48},{"name":"Cam Little","pos":"K","team":"JAX","bye":7,"adp":152.2,"rank":174,"posRank":8},{"name":"MarShawn Lloyd","pos":"RB","team":"GB","bye":11,"adp":153.0,"rank":175,"posRank":49},{"name":"Cooper Kupp","pos":"WR","team":"SEA","bye":11,"adp":153.2,"rank":176,"posRank":70},{"name":"Rashod Bateman","pos":"WR","team":"BAL","bye":13,"adp":153.8,"rank":177,"posRank":71},{"name":"Chase McLaughlin","pos":"K","team":"TB","bye":10,"adp":153.9,"rank":178,"posRank":9},{"name":"David Njoku","pos":"TE","team":"LAC","bye":7,"adp":154.0,"rank":179,"posRank":17},{"name":"Hunter Henry","pos":"TE","team":"NE","bye":11,"adp":154.7,"rank":180,"posRank":18},{"name":"Green Bay Defense","pos":"DST","team":"GB","bye":11,"adp":155.0,"rank":181,"posRank":13},{"name":"Tyler Allgeier","pos":"RB","team":"ARI","bye":14,"adp":155.7,"rank":182,"posRank":50},{"name":"Jacksonville Defense","pos":"DST","team":"JAX","bye":7,"adp":155.9,"rank":183,"posRank":14},{"name":"Chris Boswell","pos":"K","team":"PIT","bye":9,"adp":156.0,"rank":184,"posRank":10},{"name":"Tyler Loop","pos":"K","team":"BAL","bye":13,"adp":156.6,"rank":185,"posRank":11},{"name":"Tank Dell","pos":"WR","team":"HOU","bye":8,"adp":156.9,"rank":186,"posRank":72},{"name":"Jordan James","pos":"RB","team":"SF","bye":8,"adp":157.0,"rank":187,"posRank":51},{"name":"Kenyon Sadiq","pos":"TE","team":"NYJ","bye":13,"adp":157.3,"rank":188,"posRank":19},{"name":"Ja'Kobi Lane","pos":"WR","team":"BAL","bye":13,"adp":157.4,"rank":189,"posRank":73},{"name":"Jordyn Tyson","pos":"WR","team":"NO","bye":8,"adp":157.5,"rank":190,"posRank":74},{"name":"Chris Rodriguez Jr.","pos":"RB","team":"JAX","bye":7,"adp":157.6,"rank":191,"posRank":52},{"name":"C.J. Stroud","pos":"QB","team":"HOU","bye":8,"adp":157.7,"rank":192,"posRank":22},{"name":"Braelon Allen","pos":"RB","team":"NYJ","bye":13,"adp":157.8,"rank":193,"posRank":53},{"name":"Tyler Bass","pos":"K","team":"BUF","bye":7,"adp":157.8,"rank":194,"posRank":12},{"name":"Keaton Mitchell","pos":"RB","team":"LAC","bye":7,"adp":158.3,"rank":195,"posRank":54},{"name":"Brian Robinson","pos":"RB","team":"ATL","bye":11,"adp":158.7,"rank":196,"posRank":55},{"name":"AJ Barner","pos":"TE","team":"SEA","bye":11,"adp":158.9,"rank":197,"posRank":20},{"name":"Tyrone Tracy Jr.","pos":"RB","team":"NYG","bye":8,"adp":158.9,"rank":198,"posRank":56},{"name":"Cleveland Defense","pos":"DST","team":"CLE","bye":11,"adp":159.3,"rank":199,"posRank":15},{"name":"Daniel Jones","pos":"QB","team":"IND","bye":13,"adp":159.8,"rank":200,"posRank":23},{"name":"Dylan Sampson","pos":"RB","team":"CLE","bye":11,"adp":159.9,"rank":201,"posRank":57},{"name":"Emmett Johnson","pos":"RB","team":"KC","bye":5,"adp":160.1,"rank":202,"posRank":58},{"name":"Wil Lutz","pos":"K","team":"DEN","bye":10,"adp":160.2,"rank":203,"posRank":13},{"name":"Kaelon Black","pos":"RB","team":"SF","bye":8,"adp":160.5,"rank":204,"posRank":59},{"name":"Buffalo Defense","pos":"DST","team":"BUF","bye":7,"adp":160.8,"rank":205,"posRank":16},{"name":"Chig Okonkwo","pos":"TE","team":"WAS","bye":7,"adp":160.9,"rank":206,"posRank":21},{"name":"Will Reichard","pos":"K","team":"MIN","bye":6,"adp":160.9,"rank":207,"posRank":14},{"name":"Dalton Schultz","pos":"TE","team":"HOU","bye":8,"adp":161.2,"rank":208,"posRank":22},{"name":"Malik Davis","pos":"RB","team":"DAL","bye":14,"adp":161.3,"rank":209,"posRank":60},{"name":"Harrison Butker","pos":"K","team":"KC","bye":5,"adp":161.5,"rank":210,"posRank":15},{"name":"Trey Smack","pos":"K","team":"GB","bye":11,"adp":161.6,"rank":211,"posRank":16},{"name":"Bryce Young","pos":"QB","team":"CAR","bye":5,"adp":161.8,"rank":212,"posRank":24},{"name":"Kimani Vidal","pos":"RB","team":"LAC","bye":7,"adp":162.1,"rank":213,"posRank":61},{"name":"Malik Willis","pos":"QB","team":"MIA","bye":6,"adp":162.1,"rank":214,"posRank":25},{"name":"Brenton Strange","pos":"TE","team":"JAX","bye":7,"adp":162.7,"rank":215,"posRank":23},{"name":"Tank Bigsby","pos":"RB","team":"PHI","bye":10,"adp":162.8,"rank":216,"posRank":62},{"name":"Najee Harris","pos":"RB","team":"NYG","bye":8,"adp":163.0,"rank":217,"posRank":63},{"name":"T.J. Hockenson","pos":"TE","team":"MIN","bye":6,"adp":163.2,"rank":218,"posRank":24},{"name":"Devaughn Vele","pos":"WR","team":"NO","bye":8,"adp":163.3,"rank":219,"posRank":75},{"name":"Kayshon Boutte","pos":"WR","team":"HOU","bye":8,"adp":163.4,"rank":220,"posRank":76},{"name":"Terrance Ferguson","pos":"TE","team":"LAR","bye":11,"adp":163.4,"rank":221,"posRank":25},{"name":"Baltimore Defense","pos":"DST","team":"BAL","bye":13,"adp":163.5,"rank":222,"posRank":17},{"name":"Blake Grupe","pos":"K","team":"IND","bye":13,"adp":163.6,"rank":223,"posRank":17},{"name":"Jaydon Blue","pos":"RB","team":"DAL","bye":14,"adp":164.1,"rank":224,"posRank":64},{"name":"Omar Cooper Jr.","pos":"WR","team":"NYJ","bye":13,"adp":164.2,"rank":225,"posRank":77},{"name":"Ray Davis","pos":"RB","team":"BUF","bye":7,"adp":164.8,"rank":226,"posRank":65},{"name":"Atlanta Defense","pos":"DST","team":"ATL","bye":11,"adp":164.9,"rank":227,"posRank":18},{"name":"Travis Hunter","pos":"WR","team":"JAX","bye":7,"adp":164.9,"rank":228,"posRank":78},{"name":"NY Giants Defense","pos":"DST","team":"NYG","bye":8,"adp":165.3,"rank":229,"posRank":19},{"name":"Dallas Defense","pos":"DST","team":"DAL","bye":14,"adp":165.7,"rank":230,"posRank":20},{"name":"Eddy Pineiro","pos":"K","team":"SF","bye":8,"adp":165.7,"rank":231,"posRank":18},{"name":"Adonai Mitchell","pos":"WR","team":"NYJ","bye":13,"adp":165.8,"rank":232,"posRank":79},{"name":"Jaylin Noel","pos":"WR","team":"HOU","bye":8,"adp":166.0,"rank":233,"posRank":80},{"name":"Nick Folk","pos":"K","team":"ATL","bye":11,"adp":166.9,"rank":234,"posRank":19},{"name":"Cairo Santos","pos":"K","team":"CHI","bye":10,"adp":167.0,"rank":235,"posRank":20},{"name":"Malachi Fields","pos":"WR","team":"NYG","bye":8,"adp":167.2,"rank":236,"posRank":81},{"name":"Tre' Harris","pos":"WR","team":"LAC","bye":7,"adp":167.4,"rank":237,"posRank":82},{"name":"Dontayvion Wicks","pos":"WR","team":"PHI","bye":10,"adp":167.8,"rank":238,"posRank":83},{"name":"Cam Ward","pos":"QB","team":"TEN","bye":9,"adp":168.1,"rank":239,"posRank":26},{"name":"Caleb Douglas","pos":"WR","team":"MIA","bye":6,"adp":168.6,"rank":240,"posRank":84},{"name":"Fernando Mendoza","pos":"QB","team":"LV","bye":13,"adp":168.6,"rank":241,"posRank":27},{"name":"Evan McPherson","pos":"K","team":"CIN","bye":6,"adp":168.9,"rank":242,"posRank":21},{"name":"Andy Borregales","pos":"K","team":"NE","bye":11,"adp":169.8,"rank":243,"posRank":22},{"name":"Chicago Defense","pos":"DST","team":"CHI","bye":10,"adp":170.3,"rank":244,"posRank":21},{"name":"Dean Connors","pos":"RB","team":"LAR","bye":11,"adp":170.4,"rank":245,"posRank":66},{"name":"Aaron Rodgers","pos":"QB","team":"PIT","bye":9,"adp":170.7,"rank":246,"posRank":28},{"name":"Justice Hill","pos":"RB","team":"BAL","bye":13,"adp":170.8,"rank":247,"posRank":67},{"name":"Tennessee Defense","pos":"DST","team":"TEN","bye":9,"adp":170.9,"rank":248,"posRank":22},{"name":"James Conner","pos":"RB","team":"ARI","bye":14,"adp":171.7,"rank":249,"posRank":68},{"name":"Ryan Flournoy","pos":"WR","team":"DAL","bye":14,"adp":171.8,"rank":250,"posRank":85},{"name":"Jacoby Brissett","pos":"QB","team":"ARI","bye":14,"adp":174.9,"rank":251,"posRank":29},{"name":"New Orleans Defense","pos":"DST","team":"NO","bye":8,"adp":175.3,"rank":252,"posRank":23},{"name":"Kaden Wetjen","pos":"WR","team":"PIT","bye":9,"adp":175.5,"rank":253,"posRank":86},{"name":"Germie Bernard","pos":"WR","team":"PIT","bye":9,"adp":175.6,"rank":254,"posRank":87},{"name":"Darius Slayton","pos":"WR","team":"NYG","bye":8,"adp":175.9,"rank":255,"posRank":88},{"name":"Dominic Zvada","pos":"K","team":"NYG","bye":8,"adp":176.8,"rank":256,"posRank":23},{"name":"Greg Dulcich","pos":"TE","team":"MIA","bye":6,"adp":177.3,"rank":257,"posRank":26},{"name":"Pat Freiermuth","pos":"TE","team":"PIT","bye":9,"adp":178.8,"rank":258,"posRank":27},{"name":"Xavier Legette","pos":"WR","team":"CAR","bye":5,"adp":180.0,"rank":259,"posRank":89},{"name":"Xavier Hutchinson","pos":"WR","team":"HOU","bye":8,"adp":180.6,"rank":260,"posRank":90},{"name":"Ty Johnson","pos":"RB","team":"BUF","bye":7,"adp":181.2,"rank":261,"posRank":69},{"name":"Troy Franklin","pos":"WR","team":"DEN","bye":10,"adp":182.1,"rank":262,"posRank":91},{"name":"Cincinnati Defense","pos":"DST","team":"CIN","bye":6,"adp":183.0,"rank":263,"posRank":24},{"name":"Geno Smith","pos":"QB","team":"NYJ","bye":13,"adp":184.1,"rank":264,"posRank":30},{"name":"Washington Defense","pos":"DST","team":"WAS","bye":7,"adp":197.3,"rank":265,"posRank":25}].map((p,i) => ({...p, id:i, drafted:false, mine:false}));
+let history = [];
+let sortKey = "adp", sortAsc = true;
+
+// ---- persistence -------------------------------------------------
+const STORE_KEY = "ffDraftHelper.v1";
+let storageOK = true;
+
+function saveState() {
+  if (!storageOK) return;
+  try {
+    localStorage.setItem(STORE_KEY, JSON.stringify({
+      history,
+      picks: players.filter(p => p.drafted)
+                    .map(p => ({id:p.id, mine:p.mine, pickNo:p.pickNo})),
+      filters: {
+        pos: document.getElementById("filterPos").value,
+        team: document.getElementById("filterTeam").value,
+        drafted: document.getElementById("filterDrafted").value
+      },
+      sort: {key: sortKey, asc: sortAsc}
+    }));
+  } catch (e) {
+    storageOK = false;
+    showStorageWarning();
+  }
+}
+
+function loadState() {
+  let raw;
+  try { raw = localStorage.getItem(STORE_KEY); }
+  catch (e) { storageOK = false; showStorageWarning(); return; }
+  if (!raw) return;
+  try {
+    const s = JSON.parse(raw);
+    (s.picks || []).forEach(rec => {
+      const p = players.find(x => x.id === rec.id);
+      if (p) { p.drafted = true; p.mine = !!rec.mine; p.pickNo = rec.pickNo; }
+    });
+    history = Array.isArray(s.history) ? s.history : [];
+    if (s.filters) {
+      document.getElementById("filterPos").value = s.filters.pos || "";
+      document.getElementById("filterTeam").value = s.filters.team || "";
+      document.getElementById("filterDrafted").value = s.filters.drafted || "undrafted";
+    }
+    if (s.sort) { sortKey = s.sort.key || "adp"; sortAsc = s.sort.asc !== false; }
+  } catch (e) {
+    console.warn("Could not restore saved draft:", e);
+  }
+}
+
+function clearState() {
+  try { localStorage.removeItem(STORE_KEY); } catch (e) {}
+}
+
+function showStorageWarning() {
+  const el = document.getElementById("storageWarn");
+  if (el) el.style.display = "block";
+}
+
+const teamSel = document.getElementById("filterTeam");
+teamSel.innerHTML = '<option value="">All Teams</option>' +
+  [...new Set(players.map(p=>p.team))].sort().map(t=>`<option>${t}</option>`).join("");
+
+function filtered() {
+  const q = document.getElementById("searchName").value.toLowerCase();
+  const pos = document.getElementById("filterPos").value;
+  const team = document.getElementById("filterTeam").value;
+  const df = document.getElementById("filterDrafted").value;
+  return players
+    .filter(p => p.name.toLowerCase().includes(q))
+    .filter(p => !pos || p.pos === pos)
+    .filter(p => !team || p.team === team)
+    .filter(p => df === "all" ? true : df === "drafted" ? p.drafted : !p.drafted)
+    .sort((a,b) => {
+      let va=a[sortKey], vb=b[sortKey];
+      if (typeof va === "string"){ va=va.toLowerCase(); vb=vb.toLowerCase(); }
+      return va<vb ? (sortAsc?-1:1) : va>vb ? (sortAsc?1:-1) : 0;
+    });
+}
+
+function render() {
+  const list = filtered();
+  document.getElementById("resultCount").textContent =
+    `${list.length} shown · ${players.filter(p=>!p.drafted).length} still available`;
+
+  document.getElementById("playerBody").innerHTML = list.length === 0
+    ? `<tr><td colspan="7" class="empty">No players match.</td></tr>`
+    : list.map(p => `
+      <tr class="${p.drafted?"drafted":""} ${p.mine?"mine":""}">
+        <td class="meta">${p.rank}</td>
+        <td>${p.name}</td>
+        <td><span class="pos ${p.pos}">${p.pos}${p.posRank}</span></td>
+        <td>${p.team}</td>
+        <td>${p.bye}</td>
+        <td class="meta">${p.adp.toFixed(1)}</td>
+        <td class="actions">${p.drafted
+          ? `<button class="undo" onclick="undraft(${p.id})">Undo</button>`
+          : `<button onclick="draft(${p.id},false)">Gone</button>
+             <button class="mine-btn" onclick="draft(${p.id},true)">Mine</button>`}
+        </td>
+      </tr>`).join("");
+
+  const mine = players.filter(p=>p.mine).sort((a,b)=>a.pickNo-b.pickNo);
+  document.getElementById("myPicks").innerHTML = mine.length === 0
+    ? `<div class="empty">No picks yet.</div>`
+    : mine.map(p=>`<li><span>${p.name}</span>
+        <span class="meta">${p.pos} · ${p.team} · bye ${p.bye}</span></li>`).join("");
+
+  const order = ["QB","RB","WR","TE","K","DST"];
+  const tally = {};
+  mine.forEach(p => tally[p.pos] = (tally[p.pos]||0)+1);
+  document.getElementById("needs").innerHTML =
+    order.map(o=>`<span class="need">${o} <b>${tally[o]||0}</b></span>`).join("");
+
+  const byes = {};
+  mine.forEach(p => (byes[p.bye] = byes[p.bye]||[]).push(p.name));
+  const el = document.getElementById("byeSummary");
+  const weeks = Object.keys(byes).sort((a,b)=>a-b);
+  el.className = weeks.length ? "" : "empty";
+  el.innerHTML = weeks.length === 0
+    ? "No picks yet."
+    : weeks.map(w=>`<div style="font-size:13px;padding:3px 0;">
+        <b>Week ${w}</b> <span class="meta">(${byes[w].length})</span> —
+        <span class="meta">${byes[w].join(", ")}</span></div>`).join("");
+}
+
+function draft(id, mine) {
+  const p = players.find(x=>x.id===id);
+  p.drafted = true; p.mine = mine; p.pickNo = history.length;
+  history.push(id);
+  render(); saveState();
+}
+function undraft(id) {
+  const p = players.find(x=>x.id===id);
+  p.drafted = false; p.mine = false;
+  const i = history.lastIndexOf(id);
+  if (i > -1) history.splice(i,1);
+  render(); saveState();
+}
+function undoLast() { if (history.length) undraft(history[history.length-1]); }
+function resetAll() {
+  if (!confirm("Clear the whole draft? This can't be undone.")) return;
+  players.forEach(p => { p.drafted=false; p.mine=false; p.pickNo=undefined; });
+  history = [];
+  clearState();
+  render();
+}
+
+["searchName","filterPos","filterTeam","filterDrafted"].forEach(id =>
+  document.getElementById(id).addEventListener("input", () => { render(); saveState(); }));
+document.querySelectorAll("th[data-sort]").forEach(th =>
+  th.addEventListener("click", () => {
+    const k = th.dataset.sort;
+    if (sortKey === k) sortAsc = !sortAsc; else { sortKey = k; sortAsc = true; }
+    render(); saveState();
+  }));
+
+// Keep multiple tabs of the same file in sync.
+window.addEventListener("storage", e => {
+  if (e.key !== STORE_KEY) return;
+  players.forEach(p => { p.drafted=false; p.mine=false; p.pickNo=undefined; });
+  history = [];
+  loadState();
+  render();
+});
+
+loadState();
+render();
+</script>
+</body>
+</html>
